@@ -2,3 +2,5 @@ node_modules/
 coverage/
 jsinjector-config.bak-*.json
 __pycache__/
+.venv/
+.coverage
