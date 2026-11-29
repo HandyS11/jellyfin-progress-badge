@@ -62,7 +62,7 @@ class Jellyfin:
             return json.loads(raw) if raw else None
 
 
-def main():
+def parse_args():
     p = argparse.ArgumentParser(description="Install/update/disable the progress badge in JavaScript Injector.")
     p.add_argument("--url", default=os.environ.get("JELLYFIN_URL", "http://127.0.0.1:8096"))
     p.add_argument("--script", default=default_script(), help="path to progress-badge.js")
@@ -74,41 +74,62 @@ def main():
     args = p.parse_args()
     if not args.disable and not args.script:
         p.error("--script is required (progress-badge.js was not found next to this tool)")
+    return args
 
-    api = Jellyfin(args.url, read_key(args))
-    path = "/Plugins/%s/Configuration" % PLUGIN_ID
-    config = api.call("GET", path)
 
+def write_backup(config, args):
     backup_dir = args.backup_dir or (os.path.dirname(os.path.abspath(args.script)) if args.script else os.getcwd())
     os.makedirs(backup_dir, exist_ok=True)
     backup = os.path.join(backup_dir, "jsinjector-config.bak-%s.json" % datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     with open(backup, "w", encoding="utf-8") as f:
         json.dump(config, f, ensure_ascii=False, indent=1)
+    return backup
 
-    scripts = config.setdefault("CustomJavaScripts", [])
+
+def read_source(script):
+    with open(script, encoding="utf-8") as f:
+        source = f.read()
+    if not source.rstrip().endswith("})();"):
+        sys.exit("refusing to deploy: %s looks truncated" % script)
+    return source
+
+
+def apply_change(scripts, args, source):
+    """Upsert (or disable) the named entry in the injector's CustomJavaScripts list, in place."""
     entry = next((s for s in scripts if s.get("Name") == args.name), None)
     if args.disable:
         if not entry:
             sys.exit("nothing to disable: no entry named %r" % args.name)
         entry["Enabled"] = False
-    else:
-        with open(args.script, encoding="utf-8") as f:
-            source = f.read()
-        if not source.rstrip().endswith("})();"):
-            sys.exit("refusing to deploy: %s looks truncated" % args.script)
-        if not entry:
-            entry = {"Name": args.name}
-            scripts.append(entry)
-        entry.update(Script=source, Enabled=True, RequiresAuthentication=True)
+        return
+    if not entry:
+        entry = {"Name": args.name}
+        scripts.append(entry)
+    entry.update(Script=source, Enabled=True, RequiresAuthentication=True)
+
+
+def stored_as_written(stored, args, source):
+    if not stored:
+        return False
+    if args.disable:
+        return stored.get("Enabled") is False
+    return stored.get("Script") == source and stored.get("Enabled") is True and stored.get("RequiresAuthentication") is True
+
+
+def main():
+    args = parse_args()
+    source = None if args.disable else read_source(args.script)
+    api = Jellyfin(args.url, read_key(args))
+    path = "/Plugins/%s/Configuration" % PLUGIN_ID
+    config = api.call("GET", path)
+    backup = write_backup(config, args)
+
+    scripts = config.setdefault("CustomJavaScripts", [])
+    apply_change(scripts, args, source)
     api.call("POST", path, config)
 
     stored = next((s for s in api.call("GET", path).get("CustomJavaScripts", []) if s.get("Name") == args.name), None)
-    if args.disable:
-        ok = bool(stored) and stored.get("Enabled") is False
-    else:
-        ok = bool(stored) and stored.get("Script") == source and stored.get("Enabled") is True \
-            and stored.get("RequiresAuthentication") is True
-    if not ok:
+    if not stored_as_written(stored, args, source):
         sys.exit("verify failed: the stored entry differs from what was written (backup: %s)" % backup)
     print("%s: %s, %d custom script(s), verified (backup %s)"
           % ("disabled" if args.disable else "deployed", args.name, len(scripts), backup))
