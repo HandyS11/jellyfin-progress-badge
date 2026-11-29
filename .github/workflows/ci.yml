@@ -35,5 +35,5 @@ jobs:
       - run: npm run lint
       - run: npm test
 
-      - name: Python tools compile
-        run: python3 -m py_compile tools/*.py
+      - name: Python tool tests
+        run: python3 -m unittest discover -s test/python

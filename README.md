@@ -99,6 +99,7 @@ npm ci
 npm test               # unit tests + runtime tests (fake DOM in a vm)
 npm run lint           # ESLint + sonarjs
 npm run test:coverage  # lcov in coverage/, used by the SonarQube workflow
+python3 -m unittest discover -s test/python   # tools/ tests against a fake Jellyfin server
 ```
 
 The deployed script must stay ES2017 (no `?.` or `??`): older smart-TV browsers (Chromium 79 on
