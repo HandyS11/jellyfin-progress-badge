@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -247,9 +248,9 @@ class DeployTests(ServerTestCase):
         self.assertEqual(len(os.listdir(target)), 1)
 
     def test_wrong_key_is_an_http_error(self):
-        with self.assertRaises(Exception) as cm:
+        with self.assertRaises(urllib.error.HTTPError) as cm:
             run(deploy, "--url", self.server.url, "--script", self.script, key="wrong")
-        self.assertIn("401", str(cm.exception))
+        self.assertEqual(cm.exception.code, 401)
 
     def test_default_script_is_found_next_to_the_tool(self):
         self.assertEqual(deploy.default_script(), os.path.join(ROOT, "progress-badge.js"))
@@ -276,16 +277,21 @@ class KeyTests(unittest.TestCase):
             self.assertEqual(module.read_key(self.args("deploy")), "db-key")
 
     def test_missing_db_key_exits(self):
+        args = self.args("nope")
         for module in (deploy, testuser):
-            with self.assertRaises(SystemExit):
-                module.read_key(self.args("nope"))
+            with self.assertRaises(SystemExit) as cm:
+                module.read_key(args)
+            self.assertIn("no API key named 'nope'", str(cm.exception))
 
     def test_key_from_env_or_exit(self):
+        args = self.args()
         for module in (deploy, testuser):
             with mock.patch.dict(os.environ, {"JELLYFIN_API_KEY": "env-key"}):
-                self.assertEqual(module.read_key(self.args()), "env-key")
-            with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(SystemExit):
-                module.read_key(self.args())
+                self.assertEqual(module.read_key(args), "env-key")
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(SystemExit) as cm:
+                    module.read_key(args)
+            self.assertIn("JELLYFIN_API_KEY", str(cm.exception))
 
 
 class TestUserTests(ServerTestCase):
