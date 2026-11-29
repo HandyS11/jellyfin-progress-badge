@@ -1,0 +1,4 @@
+node_modules/
+coverage/
+jsinjector-config.bak-*.json
+__pycache__/

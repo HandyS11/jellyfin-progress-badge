@@ -1,0 +1,18 @@
+{
+  "name": "jellyfin-progress-badge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shows watched/total on Jellyfin series, season and collection posters (JavaScript Injector script).",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/",
+    "test:coverage": "node -e \"require('fs').mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include=progress-badge.js --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-plugin-sonarjs": "^4.2.3",
+    "globals": "^17.14.0"
+  }
+}
