@@ -20,6 +20,11 @@
     return unplayed > 0 && (text === String(unplayed) || (unplayed >= 100 && text === '99+'));
   }
 
+  /** Identifies what the native indicator shows, e.g. "count:17" or "done:". */
+  function nativeKey(native) {
+    return native.kind + ':' + native.text.trim();
+  }
+
   const FRESH_MS = 5000;        // never look the same item up twice within this window
   const TTL_MS = 300000;        // cached data older than this is refreshed in the background
   const TTL_CAPPED_MS = 60000;  // ...sooner behind a "99+" badge, which can't reveal changes
@@ -30,7 +35,6 @@
    * Returns { badge: badge|null (null = leave native), fetch: bool, wakeAt: time to re-check|null }.
    */
   function decide(entry, native, now) {
-    const key = native.kind + ':' + native.text.trim();
     if (!entry) return { badge: null, fetch: true, wakeAt: null };
     const age = now - entry.at;
     if (nativeAgrees(native, entry.unplayed)) {
@@ -38,7 +42,7 @@
       return { badge: badgeFor(entry.total, entry.unplayed), fetch: age > ttl, wakeAt: null };
     }
     // The server answered for exactly this native number and disagrees: it counts something else.
-    if (key === entry.askedFor) return { badge: null, fetch: age > TTL_MS, wakeAt: null };
+    if (nativeKey(native) === entry.askedFor) return { badge: null, fetch: age > TTL_MS, wakeAt: null };
     // The native number changed since the lookup (e.g. marked watched): look again, rate-limited.
     if (age < FRESH_MS) return { badge: null, fetch: false, wakeAt: entry.at + FRESH_MS };
     return { badge: null, fetch: true, wakeAt: null };
@@ -116,7 +120,7 @@
     const d = decide(cache.get(id), native, now);
     if (d.badge) setBadge(el, d.badge); else clearBadge(el);
     const backingOff = failedAt.has(id) && now - failedAt.get(id) < RETRY_MS;
-    if (d.fetch && !inflight.has(id) && !backingOff) queue.set(id, native.kind + ':' + native.text.trim());
+    if (d.fetch && !inflight.has(id) && !backingOff) queue.set(id, nativeKey(native));
     return d.wakeAt || Infinity;
   }
 

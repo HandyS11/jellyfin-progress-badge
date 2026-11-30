@@ -85,7 +85,7 @@ JELLYFIN_API_KEY=... python3 tools/deploy.py --url http://jellyfin:8096
 JELLYFIN_API_KEY=... python3 tools/deploy.py --url http://jellyfin:8096 --disable   # roll back
 
 # Throwaway user with a known watch state, for checking the badges in a browser
-JELLYFIN_API_KEY=... python3 tools/testuser.py create    # prints the password and the badges to expect
+JELLYFIN_API_KEY=... python3 tools/testuser.py create    # asks for its password, prints the badges to expect
 JELLYFIN_API_KEY=... python3 tools/testuser.py delete
 ```
 
