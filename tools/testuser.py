@@ -45,7 +45,7 @@ def mark(api, uid, item_id, played=True):
 
 def episodes(api, uid, series_id):
     return items(api, uid, ParentId=series_id, IncludeItemTypes="Episode", IsMissing="false",
-                     SortBy="ParentIndexNumber,IndexNumber,SortName")
+                 SortBy="ParentIndexNumber,IndexNumber,SortName")
 
 
 def read_password():

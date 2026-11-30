@@ -279,8 +279,9 @@ class KeyTests(unittest.TestCase):
         self.assertEqual(jellyfin_api.read_key(self.args("deploy")), "db-key")
 
     def test_missing_db_key_exits(self):
+        args = self.args("nope")
         with self.assertRaises(SystemExit) as cm:
-            jellyfin_api.read_key(self.args("nope"))
+            jellyfin_api.read_key(args)
         self.assertIn("no API key named 'nope'", str(cm.exception))
 
     def test_key_from_env_or_exit(self):
