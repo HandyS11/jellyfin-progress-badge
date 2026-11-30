@@ -1,4 +1,4 @@
-"""Tests for tools/deploy.py and tools/testuser.py against a small fake Jellyfin server.
+"""Tests for tools/ (deploy.py, testuser.py, jellyfin_api.py) against a small fake Jellyfin server.
 
     python3 -m unittest discover -s test/python
 """
@@ -19,6 +19,7 @@ from unittest import mock
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import deploy  # noqa: E402
+import jellyfin_api  # noqa: E402
 import testuser  # noqa: E402
 
 KEY = "secret-key"
@@ -34,6 +35,7 @@ class FakeJellyfin:
         self.drop_script_on_save = False  # simulates a server that doesn't store what was sent
         self.legacy_played_route = False  # pre-10.9 servers: /UserPlayedItems is a 404
         self.users = {}
+        self.passwords = {}  # userId -> password sent at creation
         self.played = set()  # (userId, itemId)
         self.items = {}
         self.children = {}
@@ -98,6 +100,7 @@ class FakeJellyfin:
         if path == "/Users/New" and method == "POST":
             uid = "u%d" % (len(self.users) + 1)
             self.users[uid] = {"Id": uid, "Name": body["Name"], "Policy": {"EnableAllFolders": False, "IsAdministrator": False}}
+            self.passwords[uid] = body["Password"]
             return 200, self.users[uid]
         if path.startswith("/Users/") and path.endswith("/Policy"):
             self.users[path.split("/")[2]]["Policy"] = body
@@ -273,34 +276,46 @@ class KeyTests(unittest.TestCase):
         return mock.Mock(key_from_db=name, db=self.db)
 
     def test_key_from_db(self):
-        for module in (deploy, testuser):
-            self.assertEqual(module.read_key(self.args("deploy")), "db-key")
+        self.assertEqual(jellyfin_api.read_key(self.args("deploy")), "db-key")
 
     def test_missing_db_key_exits(self):
-        args = self.args("nope")
-        for module in (deploy, testuser):
-            with self.assertRaises(SystemExit) as cm:
-                module.read_key(args)
-            self.assertIn("no API key named 'nope'", str(cm.exception))
+        with self.assertRaises(SystemExit) as cm:
+            jellyfin_api.read_key(self.args("nope"))
+        self.assertIn("no API key named 'nope'", str(cm.exception))
 
     def test_key_from_env_or_exit(self):
         args = self.args()
-        for module in (deploy, testuser):
-            with mock.patch.dict(os.environ, {"JELLYFIN_API_KEY": "env-key"}):
-                self.assertEqual(module.read_key(args), "env-key")
-            with mock.patch.dict(os.environ, {}, clear=True):
-                with self.assertRaises(SystemExit) as cm:
-                    module.read_key(args)
-            self.assertIn("JELLYFIN_API_KEY", str(cm.exception))
+        with mock.patch.dict(os.environ, {"JELLYFIN_API_KEY": "env-key"}):
+            self.assertEqual(jellyfin_api.read_key(args), "env-key")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(SystemExit) as cm:
+                jellyfin_api.read_key(args)
+        self.assertIn("JELLYFIN_API_KEY", str(cm.exception))
 
 
 class TestUserTests(ServerTestCase):
+    PASSWORD = "pw-from-env"
+
     def cmd(self, *argv):
-        return run(testuser, *argv, "--url", self.server.url)
+        with mock.patch.dict(os.environ, {"PB_TEST_PASSWORD": self.PASSWORD}):
+            return run(testuser, *argv, "--url", self.server.url)
+
+    @contextlib.contextmanager
+    def no_env_password(self, tty, typed=""):
+        """PB_TEST_PASSWORD unset, stdin a terminal or not, `typed` at the prompt. Yields the prompt mock."""
+        with mock.patch.dict(os.environ), mock.patch("sys.stdin") as stdin, \
+                mock.patch("getpass.getpass", return_value=typed) as prompt:
+            os.environ.pop("PB_TEST_PASSWORD", None)
+            stdin.isatty.return_value = tty
+            yield prompt
 
     def test_create_marks_a_known_state_and_reports_it(self):
-        report = json.loads(self.cmd("create"))
+        out = self.cmd("create")
+        report = json.loads(out)
         uid = report["userId"]
+        self.assertEqual(self.fake.passwords[uid], self.PASSWORD)
+        self.assertNotIn(self.PASSWORD, out)
+        self.assertNotIn("password", report)
         self.assertTrue(self.fake.users[uid]["Policy"]["EnableAllFolders"])
         rows = {r["name"]: r for r in report["expect"]}
         self.assertEqual(rows["Alpha"]["badge"], "2/6")
@@ -311,6 +326,21 @@ class TestUserTests(ServerTestCase):
         self.assertEqual(rows["Gamma"]["badge"], "2/120")
         self.assertEqual(rows["Saga"]["badge"], "1/3")
         self.assertEqual(rows["Saga"]["api"], {"total": 3, "unplayed": 2})
+
+    def test_create_asks_for_the_password_in_a_terminal(self):
+        with self.no_env_password(tty=True, typed="typed-pw") as prompt:
+            out = run(testuser, "create", "--url", self.server.url)
+        prompt.assert_called_once()
+        self.assertEqual(self.fake.passwords[json.loads(out)["userId"]], "typed-pw")
+        self.assertNotIn("typed-pw", out)
+
+    def test_create_without_a_password_fails_before_creating_the_user(self):
+        for tty in (False, True):  # no terminal to ask in / nothing typed at the prompt
+            with self.no_env_password(tty=tty) as prompt, self.assertRaises(SystemExit) as cm:
+                run(testuser, "create", "--url", self.server.url)
+            self.assertIn("PB_TEST_PASSWORD", str(cm.exception))
+            self.assertEqual(prompt.called, tty)
+        self.assertEqual(self.fake.users, {})
 
     def test_create_twice_fails(self):
         self.cmd("create")
