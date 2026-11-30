@@ -110,8 +110,8 @@
   function scanIndicator(el, now) {
     if (el.classList.contains('childCountIndicator')) return Infinity;
     const card = el.closest('[data-id][data-type]');
-    if (!card || !TYPES.has(card.getAttribute('data-type'))) return Infinity;
-    const id = card.getAttribute('data-id');
+    if (!card || !TYPES.has(card.dataset.type)) return Infinity;
+    const id = card.dataset.id;
     const native = nativeOf(el);
     const d = decide(cache.get(id), native, now);
     if (d.badge) setBadge(el, d.badge); else clearBadge(el);
