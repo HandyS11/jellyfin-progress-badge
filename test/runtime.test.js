@@ -12,7 +12,7 @@ const SOURCE = fs.readFileSync(SCRIPT, 'utf8');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function indicator(id, type, cls, text) {
-  const card = { attrs: { 'data-id': id, 'data-type': type }, getAttribute(k) { return this.attrs[k]; } };
+  const card = { dataset: { id, type } };
   const style = {};
   const el = {
     classes: new Set(cls), textContent: text, dataset: {},
